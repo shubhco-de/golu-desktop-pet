@@ -17,12 +17,13 @@ final class SpriteStore {
         d.append((exe as NSString).deletingLastPathComponent + "/../Resources/sprites")
         dirs = d
     }
-    func image(_ name: String, flipped: Bool = false) -> NSImage? {
-        let key = name + (flipped ? "-flip" : "")
+    func image(_ name: String, pet: String = "classic", flipped: Bool = false) -> NSImage? {
+        let key = pet + "-" + name + (flipped ? "-flip" : "")
         if let c = cache[key] { return c }
         for dir in dirs {
-            let path = dir + "/golu-\(name).png"
-            if let img = NSImage(contentsOfFile: path) {
+            let path = dir + "/golu-\(pet)-\(name).png"
+            let fallback = dir + "/golu-\(name).png"
+            if let img = NSImage(contentsOfFile: path) ?? NSImage(contentsOfFile: fallback) {
                 let out = flipped ? Self.flip(img) : img
                 cache[key] = out
                 return out
@@ -106,6 +107,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastDragPoint = NSPoint.zero
     private var lastDragTime = Date()
     private var size: CGFloat = 130
+    private var waterTimer: Timer?
+    private var postureTimer: Timer?
+    private var waterIndex = 0
+    private var postureIndex = 0
+    private var pendingReminder: String?
+    private var petMenuItems: [String: NSMenuItem] = [:]
+    private var waterMenuItem: NSMenuItem?
+    private var postureMenuItem: NSMenuItem?
+
+    // 11 selectable pet types (menu: Pet chuno)
+    private let petTypes: [(id: String, name: String)] = [
+        ("classic", "Classic Golu 💜"), ("lime", "Lime Golu 💚"),
+        ("red", "Red Golu ❤️"), ("blue", "Blue Golu 💙"),
+        ("pink", "Pink Golu 🩷"), ("orange", "Orange Golu 🧡"),
+        ("black", "Black Golu 🖤"), ("cat", "Cat Golu 🐱"),
+        ("cap", "Cap Golu 🧢"), ("cool", "Cool Golu 🕶️"),
+        ("party", "Party Golu 🎉")
+    ]
+    private var selectedPet: String {
+        get { UserDefaults.standard.string(forKey: "selectedPet") ?? "classic" }
+        set { UserDefaults.standard.set(newValue, forKey: "selectedPet") }
+    }
+    private var waterOn: Bool {
+        get { UserDefaults.standard.object(forKey: "waterReminder") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "waterReminder") }
+    }
+    private var postureOn: Bool {
+        get { UserDefaults.standard.object(forKey: "postureReminder") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "postureReminder") }
+    }
+    private let waterPhrases = [
+        "Paani pi le bhai 💧", "Drink water, Shubh 💧",
+        "Ek glass paani, phir kaam 🥛", "Hydration check, bhai 💧",
+        "Paani piya kya? Sach batao 👀", "Water break! Abhi ke abhi 💧"
+    ]
+    private let posturePhrases = [
+        "Kamar seedhi kar le bhai 🪑", "Seedha baith ja bhai 🙏",
+        "Sit straight, bhai 🪑", "Peeth dard degi, seedha baith 😖",
+        "Posture check! Straight baitho 📐", "Tedha baitha hai tu, seedha ho ja 👀"
+    ]
 
     private let phrases = [
         "Kaam karo, Shubh! 💪", "Paani piya? 💧", "Badtameezi! 😤",
@@ -134,6 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireMouse()
         setupMenu()
         say("Hello Shubh! Main Golu 👋")
+        startReminders()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.checkForUpdates(manual: false)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -166,10 +211,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.onMouseUp = { [weak self] _ in
             guard let self else { return }
             if abs(self.velocity.x) < 0.6 && abs(self.velocity.y) < 0.6 {
-                // plain click: react
+                // plain click: react (and acknowledge a reminder if one is showing)
                 self.state = .dance
                 self.stateUntil = Date().addingTimeInterval(2.2)
-                self.say(self.clickPhrases.randomElement() ?? "Arre!")
+                if self.pendingReminder == "water" {
+                    self.say("Pi liya? Good bhai 💧✅")
+                } else if self.pendingReminder == "posture" {
+                    self.say("Seedha baith gaya? Good bhai 🪑✅")
+                } else {
+                    self.say(self.clickPhrases.randomElement() ?? "Arre!")
+                }
+                self.pendingReminder = nil
             } else {
                 self.state = .falling // thrown: gravity takes over
             }
@@ -183,6 +235,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Golu se baat karo", action: #selector(talk), keyEquivalent: "")
         menu.addItem(withTitle: "Dance karo 🕺", action: #selector(dance), keyEquivalent: "")
         menu.addItem(withTitle: "So jao / Jaago", action: #selector(toggleSleep), keyEquivalent: "")
+        menu.addItem(.separator())
+        let petItem = NSMenuItem(title: "Pet chuno 🐾", action: nil, keyEquivalent: "")
+        let petMenu = NSMenu()
+        for pet in petTypes {
+            let item = NSMenuItem(title: pet.name, action: #selector(selectPet(_:)), keyEquivalent: "")
+            item.representedObject = pet.id
+            item.target = self
+            item.state = pet.id == selectedPet ? .on : .off
+            petMenu.addItem(item)
+            petMenuItems[pet.id] = item
+        }
+        petItem.submenu = petMenu
+        menu.addItem(petItem)
+        menu.addItem(.separator())
+        waterMenuItem = NSMenuItem(title: "Paani reminder 💧", action: #selector(toggleWater), keyEquivalent: "")
+        waterMenuItem?.state = waterOn ? .on : .off
+        if let waterMenuItem { menu.addItem(waterMenuItem) }
+        postureMenuItem = NSMenuItem(title: "Posture reminder 🪑", action: #selector(togglePosture), keyEquivalent: "")
+        postureMenuItem?.state = postureOn ? .on : .off
+        if let postureMenuItem { menu.addItem(postureMenuItem) }
+        menu.addItem(withTitle: "Abhi paani yaad dilao 💧", action: #selector(remindWaterNow), keyEquivalent: "")
+        menu.addItem(withTitle: "Abhi posture yaad dilao 🪑", action: #selector(remindPostureNow), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Update check karo ⬆️", action: #selector(checkUpdateMenu), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Size: Chhota", action: #selector(sizeSmall), keyEquivalent: "")
         menu.addItem(withTitle: "Size: Bada", action: #selector(sizeLarge), keyEquivalent: "")
@@ -202,6 +278,165 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func sizeLarge() { resize(170) }
     @objc private func quit() { NSApp.terminate(nil) }
 
+    @objc private func selectPet(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        selectedPet = id
+        for (petId, item) in petMenuItems { item.state = petId == id ? .on : .off }
+        state = .dance
+        stateUntil = Date().addingTimeInterval(2.5)
+        setSprite("dance")
+        let name = petTypes.first(where: { $0.id == id })?.name ?? "Golu"
+        say("Main hu \(name) 👋", seconds: 3.5)
+    }
+    @objc private func toggleWater() {
+        waterOn.toggle()
+        waterMenuItem?.state = waterOn ? .on : .off
+        say(waterOn ? "Paani reminder ON 💧" : "Paani reminder OFF")
+    }
+    @objc private func togglePosture() {
+        postureOn.toggle()
+        postureMenuItem?.state = postureOn ? .on : .off
+        say(postureOn ? "Posture reminder ON 🪑" : "Posture reminder OFF")
+    }
+    @objc private func remindWaterNow() { remindWater() }
+    @objc private func remindPostureNow() { remindPosture() }
+    @objc private func checkUpdateMenu() { checkForUpdates(manual: true) }
+
+    private func startReminders() {
+        // Paani har 25 minute, posture har 15 minute. Pehla reminder jaldi,
+        // taaki Shubh ko install ke baad hi dikh jaye ki feature kaam kar raha hai.
+        postureTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
+            self?.remindPosture()
+        }
+        waterTimer = Timer.scheduledTimer(withTimeInterval: 25 * 60, repeats: true) { [weak self] _ in
+            self?.remindWater()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7 * 60) { [weak self] in self?.remindPosture() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12 * 60) { [weak self] in self?.remindWater() }
+    }
+    private func remindWater() {
+        guard waterOn else { return }
+        pendingReminder = "water"
+        state = .dance
+        stateUntil = Date().addingTimeInterval(3)
+        say(waterPhrases[waterIndex % waterPhrases.count], seconds: 8)
+        waterIndex += 1
+    }
+    private func remindPosture() {
+        guard postureOn else { return }
+        pendingReminder = "posture"
+        state = .dance
+        stateUntil = Date().addingTimeInterval(3)
+        say(posturePhrases[postureIndex % posturePhrases.count], seconds: 8)
+        postureIndex += 1
+    }
+
+    // MARK: - Auto update (GitHub Releases)
+    private var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    }
+    private func isNewer(_ remote: String, than local: String) -> Bool {
+        let r = remote.split(separator: ".").map { Int($0) ?? 0 }
+        let l = local.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(r.count, l.count) {
+            let rv = i < r.count ? r[i] : 0
+            let lv = i < l.count ? l[i] : 0
+            if rv != lv { return rv > lv }
+        }
+        return false
+    }
+    private func checkForUpdates(manual: Bool) {
+        guard let url = URL(string: "https://api.github.com/repos/shubhco-de/golu-desktop-pet/releases/latest") else { return }
+        var req = URLRequest(url: url)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+            guard let self, let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = json["tag_name"] as? String else {
+                if manual {
+                    DispatchQueue.main.async { self?.say("Update check nahi hua, net dekho 🌐", seconds: 5) }
+                }
+                return
+            }
+            let remote = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            var assetURL: URL?
+            if let assets = json["assets"] as? [[String: Any]] {
+                for asset in assets where (asset["name"] as? String) == "GoluPet-mac.zip" {
+                    if let s = asset["browser_download_url"] as? String { assetURL = URL(string: s) }
+                }
+            }
+            DispatchQueue.main.async {
+                if self.isNewer(remote, than: self.currentVersion) {
+                    self.say("Naya version aa gaya bhai! v\(remote) ⬆️", seconds: 8)
+                    self.offerUpdate(version: remote, assetURL: assetURL)
+                } else if manual {
+                    self.say("Latest version hai, v\(self.currentVersion) ✅", seconds: 5)
+                }
+            }
+        }.resume()
+    }
+    private func offerUpdate(version: String, assetURL: URL?) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Golu ka naya version v\(version) aa gaya hai"
+        alert.informativeText = "Update karne par naya Golu download hoga, purana replace hoga aur Golu dobara khul jayega."
+        alert.addButton(withTitle: "Update karo")
+        alert.addButton(withTitle: "Baad me")
+        if alert.runModal() == .alertFirstButtonReturn, let assetURL {
+            downloadAndInstall(assetURL)
+        }
+    }
+    private func downloadAndInstall(_ assetURL: URL) {
+        say("Update download ho raha hai ⬇️", seconds: 10)
+        URLSession.shared.downloadTask(with: assetURL) { [weak self] fileURL, _, _ in
+            guard let self, let fileURL else {
+                DispatchQueue.main.async { self?.say("Download fail hua, phir try karo 🌐", seconds: 6) }
+                return
+            }
+            let fm = FileManager.default
+            let tmp = fm.temporaryDirectory.appendingPathComponent("GoluUpdate-\(UUID().uuidString)")
+            do {
+                try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+                let zip = tmp.appendingPathComponent("GoluPet-mac.zip")
+                try fm.copyItem(at: fileURL, to: zip)
+                let unzip = Process()
+                unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                unzip.arguments = ["-x", "-k", zip.path, tmp.path]
+                try unzip.run()
+                unzip.waitUntilExit()
+                let newApp = tmp.appendingPathComponent("GoluPet.app")
+                guard fm.fileExists(atPath: newApp.path) else { throw NSError(domain: "Golu", code: 1) }
+                let xattr = Process()
+                xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+                xattr.arguments = ["-dr", "com.apple.quarantine", newApp.path]
+                try? xattr.run()
+                xattr.waitUntilExit()
+                let current = URL(fileURLWithPath: Bundle.main.bundlePath)
+                let backup = tmp.appendingPathComponent("GoluPet-old.app")
+                try fm.moveItem(at: current, to: backup)
+                do {
+                    try fm.moveItem(at: newApp, to: current)
+                } catch {
+                    try? fm.moveItem(at: backup, to: current)
+                    throw error
+                }
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.openApplication(at: current,
+                        configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+                        DispatchQueue.main.async { NSApp.terminate(nil) }
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.say("Update install nahi hua, GitHub se download karo 🌐", seconds: 8)
+                    if let page = URL(string: "https://github.com/shubhco-de/golu-desktop-pet/releases/latest") {
+                        NSWorkspace.shared.open(page)
+                    }
+                }
+            }
+        }.resume()
+    }
+
     private func resize(_ newSize: CGFloat) {
         size = newSize
         var f = panel.frame
@@ -210,13 +445,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.frame = NSRect(x: 0, y: 0, width: size, height: size)
     }
 
-    private func say(_ text: String) {
+    private func say(_ text: String, seconds: Double = 3.2) {
         bubble.show(text, above: panel.frame)
-        bubbleUntil = Date().addingTimeInterval(3.2)
+        bubbleUntil = Date().addingTimeInterval(seconds)
     }
 
     private func setSprite(_ name: String) {
-        view.image = sprites.image(name, flipped: direction < 0 && (name.hasPrefix("walk")))
+        view.image = sprites.image(name, pet: selectedPet, flipped: direction < 0 && (name.hasPrefix("walk")))
     }
 
     private func pickNextState() {
