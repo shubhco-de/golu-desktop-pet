@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    # Intel runner: arm64 pool queued 12m+ even after going public.
-    # Intel build runs on Apple Silicon via Rosetta.
-    runs-on: macos-15-intel
+    # arm64 runner: native build for Apple Silicon Macs. Run #3 succeeded
+    # on this pool after the repo went public.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Generate sprites
