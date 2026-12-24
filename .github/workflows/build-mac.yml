@@ -1,0 +1,22 @@
+name: Build GoluPet (macOS)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate sprites
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/make_sprites.py
+      - name: Build .app
+        run: bash scripts/build-mac.sh
+      - name: Zip app
+        run: cd dist && zip -r GoluPet-mac.zip GoluPet.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoluPet-mac
+          path: dist/GoluPet-mac.zip
