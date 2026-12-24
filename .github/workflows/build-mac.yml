@@ -5,14 +5,14 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    # Intel runner: arm64 (macos-latest) pool cancelled run #1 after 15m with
-    # "job was not acquired by Runner" capacity error, no steps ran.
-    runs-on: macos-15-intel
+    # arm64 runner: native build for Apple Silicon Macs. Repo is public,
+    # so this pool is reachable; the private-repo queue cancelled run #1.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Generate sprites
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet --break-system-packages pillow
           python3 scripts/make_sprites.py
       - name: Build .app
         run: bash scripts/build-mac.sh
