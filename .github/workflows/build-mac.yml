@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-latest
+    # Intel runner: arm64 (macos-latest) pool cancelled run #1 after 15m with
+    # "job was not acquired by Runner" capacity error, no steps ran.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Generate sprites
