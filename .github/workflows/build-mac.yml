@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     # arm64 runner: native build for Apple Silicon Macs. Run #3 succeeded
@@ -22,3 +24,15 @@ jobs:
         with:
           name: GoluPet-mac
           path: dist/GoluPet-mac.zip
+      - name: Publish release for auto-update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION)"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/GoluPet-mac.zip --clobber
+          else
+            gh release create "v$VERSION" dist/GoluPet-mac.zip \
+              --title "GoluPet v$VERSION" \
+              --notes "Golu desktop pet for Mac. Download GoluPet-mac.zip, unzip, right-click GoluPet.app and Open."
+          fi
