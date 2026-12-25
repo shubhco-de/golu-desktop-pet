@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastChaiDay = ""
     private let speech = AVSpeechSynthesizer()
     private var isHiddenPet = false
+    private var lastSpriteKey = ""
 
     // 16 selectable pet skins, har ek ka shape alag (menu: Pet chuno)
     private let petTypes: [(id: String, name: String, gender: String)] = [
@@ -734,7 +735,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setSprite(_ name: String) {
-        view.image = sprites.image(name, pet: selectedPet, flipped: direction < 0 && (name.hasPrefix("walk")))
+        let flipped = direction < 0 && name.hasPrefix("walk")
+        let key = selectedPet + "-" + name + (flipped ? "-flip" : "")
+        if key == lastSpriteKey { return }
+        lastSpriteKey = key
+        view.image = sprites.image(name, pet: selectedPet, flipped: flipped)
     }
 
     private func pickNextState() {
@@ -759,6 +764,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func tick() {
         frameTick += 1
+        // Battery saver: still states only need a check every 3rd frame
+        if (state == .idle || state == .sit || state == .sleep || state == .angry),
+           frameTick % 3 != 0 { return }
         if Date() > bubbleUntil { bubble.orderOut(nil) }
         guard let screen = NSScreen.main?.visibleFrame else { return }
         var origin = panel.frame.origin
@@ -799,7 +807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Date() > stateUntil { pickNextState() }
         case .idle, .sit, .sleep, .dance, .angry:
             origin.y = floorY
-            panel.setFrameOrigin(origin)
+            if origin != panel.frame.origin { panel.setFrameOrigin(origin) }
             switch state {
             case .idle: setSprite("idle")
             case .sit: setSprite("sit")
@@ -810,7 +818,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if Date() > stateUntil { pickNextState() }
         }
-        if bubble.isVisible { bubble.show("", above: panel.frame) }
+        if bubble.isVisible, frameTick % 5 == 0 { bubble.show("", above: panel.frame) }
     }
 }
 
