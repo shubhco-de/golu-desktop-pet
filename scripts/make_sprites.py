@@ -247,3 +247,31 @@ for i,p in enumerate(['idle','walk1','walk2','sit','fall','dance','angry','sleep
     sp=Image.open(os.path.join(OUT,f'golu-{p}.png'))
     sheet.alpha_composite(sp,((i%4)*160,(i//4)*160))
 sheet.save(os.path.join(OUT,'contact-sheet.png')); print('contact-sheet.png')
+
+# Photo pets (assets/pets/<id>.png): derive poses with gentle transforms
+PHOTO_PETS = ['sprout','monster','hoodie','cloud','bot','catbot','mintbot','astro',
+              'ginger','puppy','bunnypet','redpanda','mango','biscuit','pebble','snow',
+              'chiku','oreo','mochi','coco','bruno','misty','kiwi','maple']
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'pets')
+for pid in PHOTO_PETS:
+    src = os.path.join(ASSETS, pid + '.png')
+    if not os.path.exists(src):
+        print('missing photo pet', pid); continue
+    base = Image.open(src).convert('RGBA').resize((440, 440), Image.LANCZOS)
+    def placed(img, dy=0):
+        canvas = Image.new('RGBA', (440, 440), (0, 0, 0, 0))
+        canvas.alpha_composite(img, (0, dy))
+        return canvas
+    poses = {
+        'idle': base,
+        'walk1': placed(base.rotate(4, resample=Image.BICUBIC), -8),
+        'walk2': placed(base.rotate(-4, resample=Image.BICUBIC), 0),
+        'sit': placed(base.resize((440, 405), Image.LANCZOS), 35),
+        'fall': base.rotate(180, resample=Image.BICUBIC),
+        'dance': placed(base.rotate(9, resample=Image.BICUBIC), -16),
+        'angry': base,
+        'sleep': placed(base.rotate(7, resample=Image.BICUBIC), 10),
+    }
+    for pose, img in poses.items():
+        save(img, f'golu-{pid}-{pose}.png')
+print('photo pets done')
