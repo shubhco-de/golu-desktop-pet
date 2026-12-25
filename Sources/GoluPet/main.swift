@@ -56,10 +56,62 @@ final class PetView: NSImageView {
     override func mouseUp(with event: NSEvent) { onMouseUp?(event) }
 }
 
+struct BubbleStyle {
+    let id: String
+    let name: String
+    let material: NSVisualEffectView.Material
+    let tint: NSColor
+    let border: NSColor
+    let text: NSColor
+    let glass: Bool
+}
+
+let bubbleStyles: [BubbleStyle] = [
+    BubbleStyle(id: "liquidLight", name: "Liquid Glass Light", material: .hudWindow,
+                tint: NSColor.white.withAlphaComponent(0.35),
+                border: NSColor.white.withAlphaComponent(0.85), text: .black, glass: true),
+    BubbleStyle(id: "liquidDark", name: "Liquid Glass Dark", material: .hudWindow,
+                tint: NSColor.black.withAlphaComponent(0.35),
+                border: NSColor.white.withAlphaComponent(0.45), text: .white, glass: true),
+    BubbleStyle(id: "frostedBlue", name: "Frosted Blue", material: .popover,
+                tint: NSColor(calibratedRed: 0.55, green: 0.85, blue: 1, alpha: 0.35),
+                border: NSColor.white.withAlphaComponent(0.85),
+                text: NSColor(calibratedRed: 0.05, green: 0.2, blue: 0.4, alpha: 1), glass: true),
+    BubbleStyle(id: "frostedPink", name: "Frosted Pink", material: .popover,
+                tint: NSColor(calibratedRed: 1, green: 0.75, blue: 0.88, alpha: 0.4),
+                border: NSColor.white.withAlphaComponent(0.85),
+                text: NSColor(calibratedRed: 0.45, green: 0.15, blue: 0.35, alpha: 1), glass: true),
+    BubbleStyle(id: "blackLimeGlass", name: "Black + Lime Glass", material: .hudWindow,
+                tint: NSColor.black.withAlphaComponent(0.55),
+                border: NSColor(calibratedRed: 0.75, green: 0.95, blue: 0.39, alpha: 1),
+                text: NSColor(calibratedRed: 0.94, green: 1, blue: 0.86, alpha: 1), glass: true),
+    BubbleStyle(id: "purpleGlass", name: "Purple Glass", material: .popover,
+                tint: NSColor(calibratedRed: 0.8, green: 0.7, blue: 1, alpha: 0.4),
+                border: NSColor.white.withAlphaComponent(0.85),
+                text: NSColor(calibratedRed: 0.25, green: 0.12, blue: 0.45, alpha: 1), glass: true),
+    BubbleStyle(id: "softGlass", name: "Soft Glass", material: .popover,
+                tint: NSColor.white.withAlphaComponent(0.75),
+                border: NSColor.white, text: NSColor(calibratedRed: 0.14, green: 0.16, blue: 0.24, alpha: 1), glass: true),
+    BubbleStyle(id: "blackLime", name: "Black + Lime", material: .hudWindow,
+                tint: NSColor(calibratedRed: 0.07, green: 0.07, blue: 0.09, alpha: 0.96),
+                border: NSColor(calibratedRed: 0.75, green: 0.95, blue: 0.39, alpha: 1),
+                text: NSColor(calibratedRed: 0.96, green: 1, blue: 0.88, alpha: 1), glass: false),
+    BubbleStyle(id: "cuteCream", name: "Cute Cream", material: .popover,
+                tint: NSColor(calibratedRed: 1, green: 0.98, blue: 0.94, alpha: 0.97),
+                border: NSColor(calibratedRed: 1, green: 0.67, blue: 0.78, alpha: 1),
+                text: NSColor(calibratedRed: 0.35, green: 0.2, blue: 0.27, alpha: 1), glass: false),
+    BubbleStyle(id: "classic", name: "Classic Purple", material: .popover,
+                tint: .white,
+                border: NSColor(calibratedRed: 0.49, green: 0.30, blue: 1.0, alpha: 1),
+                text: .black, glass: false),
+]
+
 final class BubbleWindow: NSPanel {
     private let label = NSTextField(wrappingLabelWithString: "")
+    private let effect = NSVisualEffectView()
+    private let tintView = NSView()
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 190, height: 54),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 200, height: 58),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
@@ -68,24 +120,35 @@ final class BubbleWindow: NSPanel {
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         ignoresMouseEvents = true
-        let bg = NSView(frame: NSRect(x: 0, y: 0, width: 190, height: 54))
-        bg.wantsLayer = true
-        bg.layer?.backgroundColor = NSColor.white.cgColor
-        bg.layer?.cornerRadius = 14
-        bg.layer?.borderWidth = 2
-        bg.layer?.borderColor = NSColor(calibratedRed: 0.49, green: 0.30, blue: 1.0, alpha: 1).cgColor
-        label.frame = NSRect(x: 10, y: 6, width: 170, height: 42)
+        effect.frame = NSRect(x: 0, y: 0, width: 200, height: 58)
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 20
+        effect.layer?.masksToBounds = true
+        effect.layer?.borderWidth = 1.5
+        tintView.frame = effect.bounds
+        tintView.wantsLayer = true
+        label.frame = NSRect(x: 12, y: 8, width: 176, height: 42)
         label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = .black
         label.alignment = .center
-        bg.addSubview(label)
-        contentView = bg
+        effect.addSubview(tintView)
+        effect.addSubview(label)
+        contentView = effect
+        apply(styleId: UserDefaults.standard.string(forKey: "bubbleStyle") ?? "liquidLight")
+    }
+    func apply(styleId: String) {
+        let style = bubbleStyles.first { $0.id == styleId } ?? bubbleStyles[0]
+        effect.material = style.material
+        effect.layer?.borderColor = style.border.cgColor
+        tintView.layer?.backgroundColor = style.tint.cgColor
+        label.textColor = style.text
     }
     func show(_ text: String, above pet: NSRect) {
         if !text.isEmpty { label.stringValue = text }
-        var x = pet.midX - 95
+        var x = pet.midX - 100
         if let screen = NSScreen.main {
-            x = min(max(x, screen.visibleFrame.minX + 4), screen.visibleFrame.maxX - 194)
+            x = min(max(x, screen.visibleFrame.minX + 4), screen.visibleFrame.maxX - 204)
         }
         setFrameOrigin(NSPoint(x: x, y: pet.maxY - 6))
         orderFrontRegardless()
@@ -115,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var postureIndex = 0
     private var pendingReminder: String?
     private var petMenuItems: [String: NSMenuItem] = [:]
+    private var bubbleMenuItems: [String: NSMenuItem] = [:]
     private var waterMenuItem: NSMenuItem?
     private var postureMenuItem: NSMenuItem?
     private var stretchMenuItem: NSMenuItem?
@@ -308,11 +372,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.title = "🐾"
         let menu = NSMenu()
-        menu.addItem(withTitle: "Golu se baat karo", action: #selector(talk), keyEquivalent: "")
-        menu.addItem(withTitle: "Dance karo 🕺", action: #selector(dance), keyEquivalent: "")
-        menu.addItem(withTitle: "So jao / Jaago", action: #selector(toggleSleep), keyEquivalent: "")
+        menu.addItem(withTitle: "Talk to Pet", action: #selector(talk), keyEquivalent: "")
+        menu.addItem(withTitle: "Dance 🕺", action: #selector(dance), keyEquivalent: "")
+        menu.addItem(withTitle: "Sleep / Wake Up", action: #selector(toggleSleep), keyEquivalent: "")
         menu.addItem(.separator())
-        let petItem = NSMenuItem(title: "Pet chuno 🐾", action: nil, keyEquivalent: "")
+        let petItem = NSMenuItem(title: "Choose Pet 🐾", action: nil, keyEquivalent: "")
         let petMenu = NSMenu()
         for pet in petTypes {
             let item = NSMenuItem(title: pet.name, action: #selector(selectPet(_:)), keyEquivalent: "")
@@ -324,33 +388,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         petItem.submenu = petMenu
         menu.addItem(petItem)
+        let bubbleItem = NSMenuItem(title: "Bubble Style 💬", action: nil, keyEquivalent: "")
+        let bubbleMenu = NSMenu()
+        let currentStyle = UserDefaults.standard.string(forKey: "bubbleStyle") ?? "liquidLight"
+        for style in bubbleStyles {
+            let item = NSMenuItem(title: style.name, action: #selector(selectBubbleStyle(_:)), keyEquivalent: "")
+            item.representedObject = style.id
+            item.target = self
+            item.state = style.id == currentStyle ? .on : .off
+            bubbleMenu.addItem(item)
+            bubbleMenuItems[style.id] = item
+        }
+        bubbleItem.submenu = bubbleMenu
+        menu.addItem(bubbleItem)
         menu.addItem(.separator())
-        waterMenuItem = NSMenuItem(title: "Paani reminder 💧", action: #selector(toggleWater), keyEquivalent: "")
+        waterMenuItem = NSMenuItem(title: "Water Reminder 💧", action: #selector(toggleWater), keyEquivalent: "")
         waterMenuItem?.state = waterOn ? .on : .off
         if let waterMenuItem { menu.addItem(waterMenuItem) }
-        postureMenuItem = NSMenuItem(title: "Posture reminder 🪑", action: #selector(togglePosture), keyEquivalent: "")
+        postureMenuItem = NSMenuItem(title: "Posture Reminder 🪑", action: #selector(togglePosture), keyEquivalent: "")
         postureMenuItem?.state = postureOn ? .on : .off
         if let postureMenuItem { menu.addItem(postureMenuItem) }
-        stretchMenuItem = NSMenuItem(title: "Stretch reminder 🚶", action: #selector(toggleStretch), keyEquivalent: "")
+        stretchMenuItem = NSMenuItem(title: "Stretch Reminder 🚶", action: #selector(toggleStretch), keyEquivalent: "")
         stretchMenuItem?.state = stretchOn ? .on : .off
         if let stretchMenuItem { menu.addItem(stretchMenuItem) }
-        eyeMenuItem = NSMenuItem(title: "Eye rest reminder 👀", action: #selector(toggleEye), keyEquivalent: "")
+        eyeMenuItem = NSMenuItem(title: "Eye Rest Reminder 👀", action: #selector(toggleEye), keyEquivalent: "")
         eyeMenuItem?.state = eyeOn ? .on : .off
         if let eyeMenuItem { menu.addItem(eyeMenuItem) }
-        menu.addItem(withTitle: "Abhi paani yaad dilao 💧", action: #selector(remindWaterNow), keyEquivalent: "")
-        menu.addItem(withTitle: "Abhi posture yaad dilao 🪑", action: #selector(remindPostureNow), keyEquivalent: "")
+        menu.addItem(withTitle: "Remind Water Now 💧", action: #selector(remindWaterNow), keyEquivalent: "")
+        menu.addItem(withTitle: "Remind Posture Now 🪑", action: #selector(remindPostureNow), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Focus timer 25 min 🎯", action: #selector(startFocus), keyEquivalent: "")
-        menu.addItem(withTitle: "Focus band karo", action: #selector(stopFocus), keyEquivalent: "")
-        voiceMenuItem = NSMenuItem(title: "Awaaz me bolo 🔊", action: #selector(toggleVoice), keyEquivalent: "")
+        menu.addItem(withTitle: "Focus Timer 25 min 🎯", action: #selector(startFocus), keyEquivalent: "")
+        menu.addItem(withTitle: "Stop Focus", action: #selector(stopFocus), keyEquivalent: "")
+        voiceMenuItem = NSMenuItem(title: "Voice On / Off 🔊", action: #selector(toggleVoice), keyEquivalent: "")
         voiceMenuItem?.state = voiceOn ? .on : .off
         if let voiceMenuItem { menu.addItem(voiceMenuItem) }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Naam badlo ✏️", action: #selector(renamePet), keyEquivalent: "")
-        menu.addItem(withTitle: "Update check karo ⬆️", action: #selector(checkUpdateMenu), keyEquivalent: "")
+        menu.addItem(withTitle: "Rename Pet ✏️", action: #selector(renamePet), keyEquivalent: "")
+        menu.addItem(withTitle: "Check for Updates ⬆️", action: #selector(checkUpdateMenu), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Size: Chhota", action: #selector(sizeSmall), keyEquivalent: "")
-        menu.addItem(withTitle: "Size: Bada", action: #selector(sizeLarge), keyEquivalent: "")
+        menu.addItem(withTitle: "Size: Small", action: #selector(sizeSmall), keyEquivalent: "")
+        menu.addItem(withTitle: "Size: Large", action: #selector(sizeLarge), keyEquivalent: "")
         let alphaItem = NSMenuItem(title: "Transparency", action: nil, keyEquivalent: "")
         let alphaMenu = NSMenu()
         for (label, value) in [("100%", 1.0), ("80%", 0.8), ("60%", 0.6)] {
@@ -361,14 +438,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         alphaItem.submenu = alphaMenu
         menu.addItem(alphaItem)
-        hideMenuItem = NSMenuItem(title: "Pet chhupao 🙈", action: #selector(toggleHide), keyEquivalent: "")
+        hideMenuItem = NSMenuItem(title: "Hide Pet 🙈", action: #selector(toggleHide), keyEquivalent: "")
         if let hideMenuItem { menu.addItem(hideMenuItem) }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Golu band karo", action: #selector(quit), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit GoluPet", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items { item.target = self }
         statusItem.menu = menu
     }
 
+    @objc private func selectBubbleStyle(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(id, forKey: "bubbleStyle")
+        bubble.apply(styleId: id)
+        for (key, item) in bubbleMenuItems { item.state = key == id ? .on : .off }
+        say("Style badal gaya! Kaisa laga? 💬", seconds: 4)
+    }
     @objc private func talk() { say(phrases.randomElement() ?? "Hello!") }
     @objc private func dance() { state = .dance; stateUntil = Date().addingTimeInterval(4) }
     @objc private func toggleSleep() {
@@ -435,10 +519,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isHiddenPet {
             bubble.orderOut(nil)
             panel.orderOut(nil)
-            hideMenuItem?.title = "Pet dikhao 👀"
+            hideMenuItem?.title = "Show Pet 👀"
         } else {
             panel.orderFrontRegardless()
-            hideMenuItem?.title = "Pet chhupao 🙈"
+            hideMenuItem?.title = "Hide Pet 🙈"
             say("Main wapas aa gaya 👋")
         }
     }
@@ -448,13 +532,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func renamePet() {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Pet ka naam kya rakhein?"
-        alert.informativeText = "Jo naam doge, pet wahi naam se khud ko bulayega."
+        alert.messageText = "What should we name your pet?"
+        alert.informativeText = "Your pet will introduce itself with this name."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
         field.stringValue = petName
         field.placeholderString = "Golu"
         alert.accessoryView = field
-        alert.addButton(withTitle: "Save karo")
+        alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         if alert.runModal() == .alertFirstButtonReturn {
@@ -629,10 +713,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func offerUpdate(version: String, assetURL: URL?) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Golu ka naya version v\(version) aa gaya hai"
-        alert.informativeText = "Update karne par naya Golu download hoga, purana replace hoga aur Golu dobara khul jayega."
-        alert.addButton(withTitle: "Update karo")
-        alert.addButton(withTitle: "Baad me")
+        alert.messageText = "A new GoluPet version v\(version) is available"
+        alert.informativeText = "Updating downloads the new version, replaces the old one, and relaunches GoluPet."
+        alert.addButton(withTitle: "Update Now")
+        alert.addButton(withTitle: "Later")
         if alert.runModal() == .alertFirstButtonReturn, let assetURL {
             downloadAndInstall(assetURL)
         }
