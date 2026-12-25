@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import IOKit.ps
 
 // Golu — desktop pet for macOS. Transparent always-on-top character that
 // walks, sits, sleeps, dances, can be dragged/thrown, and talks in bubbles.
@@ -115,19 +117,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var petMenuItems: [String: NSMenuItem] = [:]
     private var waterMenuItem: NSMenuItem?
     private var postureMenuItem: NSMenuItem?
+    private var stretchMenuItem: NSMenuItem?
+    private var eyeMenuItem: NSMenuItem?
+    private var voiceMenuItem: NSMenuItem?
+    private var hideMenuItem: NSMenuItem?
+    private var stretchTimer: Timer?
+    private var eyeTimer: Timer?
+    private var clockTimer: Timer?
+    private var stretchIndex = 0
+    private var eyeIndex = 0
+    private var focusUntil: Date?
+    private var wasIdle = false
+    private var batteryLowWarned = false
+    private var batteryFullWarned = false
+    private var lastLunchDay = ""
+    private var lastChaiDay = ""
+    private let speech = AVSpeechSynthesizer()
+    private var isHiddenPet = false
 
-    // 11 selectable pet types (menu: Pet chuno)
-    private let petTypes: [(id: String, name: String)] = [
-        ("classic", "Classic Golu 💜"), ("lime", "Lime Golu 💚"),
-        ("red", "Red Golu ❤️"), ("blue", "Blue Golu 💙"),
-        ("pink", "Pink Golu 🩷"), ("orange", "Orange Golu 🧡"),
-        ("black", "Black Golu 🖤"), ("cat", "Cat Golu 🐱"),
-        ("cap", "Cap Golu 🧢"), ("cool", "Cool Golu 🕶️"),
-        ("party", "Party Golu 🎉")
+    // 16 selectable pet skins, har ek ka shape alag (menu: Pet chuno)
+    private let petTypes: [(id: String, name: String, gender: String)] = [
+        ("shubh", "Shubh ❤️", "male"), ("capboy", "Cap Boy 🧢", "male"),
+        ("coolboy", "Cool Boy 🕶️", "male"), ("bear", "Bear 🐻", "male"),
+        ("robot", "Robot 🤖", "male"),
+        ("pony", "Ponytail Girl 🎀", "female"), ("twin", "Twin Girl 💜", "female"),
+        ("catgirl", "Cat Girl 🐱", "female"), ("bunny", "Bunny Girl 🐰", "female"),
+        ("star", "Star Girl ⭐", "female"),
+        ("panda", "Panda 🐼", "neutral"), ("frog", "Frog 🐸", "neutral"),
+        ("penguin", "Penguin 🐧", "neutral"), ("ghost", "Ghost 👻", "neutral"),
+        ("mushroom", "Mushroom 🍄", "neutral"), ("fox", "Fox 🦊", "neutral")
     ]
+    private var petGender: String {
+        petTypes.first(where: { $0.id == selectedPet })?.gender ?? "neutral"
+    }
     private var selectedPet: String {
-        get { UserDefaults.standard.string(forKey: "selectedPet") ?? "classic" }
+        get { UserDefaults.standard.string(forKey: "selectedPet") ?? "shubh" }
         set { UserDefaults.standard.set(newValue, forKey: "selectedPet") }
+    }
+    private var petName: String {
+        get { UserDefaults.standard.string(forKey: "petName") ?? "Golu" }
+        set { UserDefaults.standard.set(newValue, forKey: "petName") }
     }
     private var waterOn: Bool {
         get { UserDefaults.standard.object(forKey: "waterReminder") as? Bool ?? true }
@@ -137,16 +166,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         get { UserDefaults.standard.object(forKey: "postureReminder") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "postureReminder") }
     }
-    private let waterPhrases = [
-        "Paani pi le bhai 💧", "Drink water, Shubh 💧",
-        "Ek glass paani, phir kaam 🥛", "Hydration check, bhai 💧",
-        "Paani piya kya? Sach batao 👀", "Water break! Abhi ke abhi 💧"
-    ]
-    private let posturePhrases = [
-        "Kamar seedhi kar le bhai 🪑", "Seedha baith ja bhai 🙏",
-        "Sit straight, bhai 🪑", "Peeth dard degi, seedha baith 😖",
-        "Posture check! Straight baitho 📐", "Tedha baitha hai tu, seedha ho ja 👀"
-    ]
+    private var stretchOn: Bool {
+        get { UserDefaults.standard.object(forKey: "stretchReminder") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "stretchReminder") }
+    }
+    private var eyeOn: Bool {
+        get { UserDefaults.standard.object(forKey: "eyeReminder") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "eyeReminder") }
+    }
+    private var voiceOn: Bool {
+        get { UserDefaults.standard.object(forKey: "voiceOn") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "voiceOn") }
+    }
+    private var petAlpha: Double {
+        get { UserDefaults.standard.object(forKey: "petAlpha") as? Double ?? 1.0 }
+        set { UserDefaults.standard.set(newValue, forKey: "petAlpha") }
+    }
+    private var waterPhrases: [String] {
+        if petGender == "female" {
+            return ["Paani pi lo, main kab se bol rahi hu 💧", "Ek glass paani pi lo na 🥛",
+                    "Drink water, Shubh 💧", "Paani piya kya? Sach batao 👀",
+                    "Hydration check! Abhi paani piyo 💧", "Main dekh rahi hu, paani nahi piya tumne 👀"]
+        }
+        return ["Paani pi le bhai 💧", "Drink water, Shubh 💧",
+                "Ek glass paani, phir kaam 🥛", "Hydration check, bhai 💧",
+                "Paani piya kya? Sach batao 👀", "Water break! Abhi ke abhi 💧"]
+    }
+    private var posturePhrases: [String] {
+        if petGender == "female" {
+            return ["Kamar seedhi kar lo, main bol rahi hu 🪑", "Seedha baitho na, peeth dard degi 😖",
+                    "Sit straight, Shubh 📐", "Posture check! Seedha baitho 🪑",
+                    "Tedha baithe ho tum, seedha ho jao 👀", "Main dekh rahi hu, kamar tedhi hai 👀"]
+        }
+        return ["Kamar seedhi kar le bhai 🪑", "Seedha baith ja bhai 🙏",
+                "Sit straight, bhai 🪑", "Peeth dard degi, seedha baith 😖",
+                "Posture check! Straight baitho 📐", "Tedha baitha hai tu, seedha ho ja 👀"]
+    }
+    private var stretchPhrases: [String] {
+        if petGender == "female" {
+            return ["Uth ke 2 minute chal lo, main bol rahi hu 🚶", "Stretch kar lo, body thank you bolegi 🙆",
+                    "Ek ghanta ho gaya, utho ab 🚶"]
+        }
+        return ["Uth ke 2 minute chal le bhai 🚶", "Stretch kar le, body thank you bolegi 🙆",
+                "Ek ghanta ho gaya bhai, uth ab 🚶"]
+    }
+    private var eyePhrases: [String] {
+        if petGender == "female" {
+            return ["20 second door dekho, aankhein bachao 👀", "Screen se nazar hatao thodi der 🌿",
+                    "Aankhein thak gayi hongi, door dekho 👀"]
+        }
+        return ["20 second door dekh le bhai 👀", "Screen se nazar hata thodi der 🌿",
+                "Aankhein thak gayi hongi bhai, door dekh 👀"]
+    }
 
     private let phrases = [
         "Kaam karo, Shubh! 💪", "Paani piya? 💧", "Badtameezi! 😤",
@@ -171,10 +242,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.imageScaling = .scaleProportionallyUpOrDown
         view.image = sprites.image("idle")
         panel.contentView = view
+        panel.alphaValue = CGFloat(petAlpha)
         panel.orderFrontRegardless()
         wireMouse()
         setupMenu()
-        say("Hello Shubh! Main Golu 👋")
+        say(timeGreeting())
         startReminders()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             self?.checkForUpdates(manual: false)
@@ -215,9 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.state = .dance
                 self.stateUntil = Date().addingTimeInterval(2.2)
                 if self.pendingReminder == "water" {
-                    self.say("Pi liya? Good bhai 💧✅")
+                    let count = self.addWaterStreak()
+                    self.say(self.petGender == "female"
+                        ? "Pi liya? Good! Aaj \(count) baar paani piya 💧✅"
+                        : "Pi liya? Good bhai! Aaj \(count) baar paani piya 💧✅", seconds: 5)
                 } else if self.pendingReminder == "posture" {
-                    self.say("Seedha baith gaya? Good bhai 🪑✅")
+                    self.say(self.petGender == "female" ? "Seedha baith gaye? Good 🪑✅" : "Seedha baith gaya? Good bhai 🪑✅")
                 } else {
                     self.say(self.clickPhrases.randomElement() ?? "Arre!")
                 }
@@ -255,13 +330,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         postureMenuItem = NSMenuItem(title: "Posture reminder 🪑", action: #selector(togglePosture), keyEquivalent: "")
         postureMenuItem?.state = postureOn ? .on : .off
         if let postureMenuItem { menu.addItem(postureMenuItem) }
+        stretchMenuItem = NSMenuItem(title: "Stretch reminder 🚶", action: #selector(toggleStretch), keyEquivalent: "")
+        stretchMenuItem?.state = stretchOn ? .on : .off
+        if let stretchMenuItem { menu.addItem(stretchMenuItem) }
+        eyeMenuItem = NSMenuItem(title: "Eye rest reminder 👀", action: #selector(toggleEye), keyEquivalent: "")
+        eyeMenuItem?.state = eyeOn ? .on : .off
+        if let eyeMenuItem { menu.addItem(eyeMenuItem) }
         menu.addItem(withTitle: "Abhi paani yaad dilao 💧", action: #selector(remindWaterNow), keyEquivalent: "")
         menu.addItem(withTitle: "Abhi posture yaad dilao 🪑", action: #selector(remindPostureNow), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Focus timer 25 min 🎯", action: #selector(startFocus), keyEquivalent: "")
+        menu.addItem(withTitle: "Focus band karo", action: #selector(stopFocus), keyEquivalent: "")
+        voiceMenuItem = NSMenuItem(title: "Awaaz me bolo 🔊", action: #selector(toggleVoice), keyEquivalent: "")
+        voiceMenuItem?.state = voiceOn ? .on : .off
+        if let voiceMenuItem { menu.addItem(voiceMenuItem) }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Naam badlo ✏️", action: #selector(renamePet), keyEquivalent: "")
         menu.addItem(withTitle: "Update check karo ⬆️", action: #selector(checkUpdateMenu), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Size: Chhota", action: #selector(sizeSmall), keyEquivalent: "")
         menu.addItem(withTitle: "Size: Bada", action: #selector(sizeLarge), keyEquivalent: "")
+        let alphaItem = NSMenuItem(title: "Transparency", action: nil, keyEquivalent: "")
+        let alphaMenu = NSMenu()
+        for (label, value) in [("100%", 1.0), ("80%", 0.8), ("60%", 0.6)] {
+            let item = NSMenuItem(title: label, action: #selector(setAlpha(_:)), keyEquivalent: "")
+            item.representedObject = value
+            item.target = self
+            alphaMenu.addItem(item)
+        }
+        alphaItem.submenu = alphaMenu
+        menu.addItem(alphaItem)
+        hideMenuItem = NSMenuItem(title: "Pet chhupao 🙈", action: #selector(toggleHide), keyEquivalent: "")
+        if let hideMenuItem { menu.addItem(hideMenuItem) }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Golu band karo", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items { item.target = self }
@@ -298,9 +398,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         postureMenuItem?.state = postureOn ? .on : .off
         say(postureOn ? "Posture reminder ON 🪑" : "Posture reminder OFF")
     }
+    @objc private func toggleStretch() {
+        stretchOn.toggle()
+        stretchMenuItem?.state = stretchOn ? .on : .off
+        say(stretchOn ? "Stretch reminder ON 🚶" : "Stretch reminder OFF")
+    }
+    @objc private func toggleEye() {
+        eyeOn.toggle()
+        eyeMenuItem?.state = eyeOn ? .on : .off
+        say(eyeOn ? "Eye rest reminder ON 👀" : "Eye rest reminder OFF")
+    }
+    @objc private func toggleVoice() {
+        voiceOn.toggle()
+        voiceMenuItem?.state = voiceOn ? .on : .off
+        say(voiceOn ? (petGender == "female" ? "Ab main awaaz me bhi bolungi 🔊" : "Ab main awaaz me bhi bolunga 🔊") : "Awaaz band, sirf bubble 🤫", seconds: 5)
+    }
+    @objc private func startFocus() {
+        focusUntil = Date().addingTimeInterval(25 * 60)
+        state = .sit
+        stateUntil = Date().addingTimeInterval(25 * 60)
+        say(petGender == "female" ? "Focus shuru! 25 minute main chup baithungi 🎯" : "Focus shuru bhai! 25 minute main chup baithunga 🎯", seconds: 6)
+    }
+    @objc private func stopFocus() {
+        focusUntil = nil
+        state = .idle
+        say("Focus band kar diya")
+    }
+    @objc private func setAlpha(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        petAlpha = value
+        panel.alphaValue = CGFloat(value)
+    }
+    @objc private func toggleHide() {
+        isHiddenPet.toggle()
+        if isHiddenPet {
+            bubble.hide()
+            panel.orderOut(nil)
+            hideMenuItem?.title = "Pet dikhao 👀"
+        } else {
+            panel.orderFrontRegardless()
+            hideMenuItem?.title = "Pet chhupao 🙈"
+            say("Main wapas aa gaya 👋")
+        }
+    }
     @objc private func remindWaterNow() { remindWater() }
     @objc private func remindPostureNow() { remindPosture() }
     @objc private func checkUpdateMenu() { checkForUpdates(manual: true) }
+    @objc private func renamePet() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Pet ka naam kya rakhein?"
+        alert.informativeText = "Jo naam doge, pet wahi naam se khud ko bulayega."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.stringValue = petName
+        field.placeholderString = "Golu"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save karo")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        if alert.runModal() == .alertFirstButtonReturn {
+            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                petName = name
+                state = .dance
+                stateUntil = Date().addingTimeInterval(2.5)
+                say("Ab main hu \(petName) 👋", seconds: 4)
+            }
+        }
+    }
 
     private func startReminders() {
         // Paani har 25 minute, posture har 15 minute. Pehla reminder jaldi,
@@ -313,9 +478,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 7 * 60) { [weak self] in self?.remindPosture() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12 * 60) { [weak self] in self?.remindWater() }
+        stretchTimer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            self?.remindStretch()
+        }
+        eyeTimer = Timer.scheduledTimer(withTimeInterval: 20 * 60, repeats: true) { [weak self] _ in
+            self?.remindEye()
+        }
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.clockTick()
+        }
+    }
+    private var inFocus: Bool {
+        if let focusUntil, focusUntil > Date() { return true }
+        return false
+    }
+    private func remindStretch() {
+        guard stretchOn, !inFocus else { return }
+        pendingReminder = "stretch"
+        state = .dance
+        stateUntil = Date().addingTimeInterval(3)
+        say(stretchPhrases[stretchIndex % stretchPhrases.count], seconds: 8)
+        stretchIndex += 1
+    }
+    private func remindEye() {
+        guard eyeOn, !inFocus else { return }
+        pendingReminder = "eye"
+        say(eyePhrases[eyeIndex % eyePhrases.count], seconds: 8)
+        eyeIndex += 1
+    }
+    private func clockTick() {
+        let now = Date()
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: now)
+        let minute = cal.component(.minute, from: now)
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: now)
+        if hour == 13, minute < 5, lastLunchDay != today, !inFocus {
+            lastLunchDay = today
+            say(petGender == "female" ? "Lunch ka time ho gaya, khana kha lo 🍱" : "Lunch ka time ho gaya bhai, khana kha le 🍱", seconds: 10)
+        }
+        if hour == 17, minute < 5, lastChaiDay != today, !inFocus {
+            lastChaiDay = today
+            say(petGender == "female" ? "Chai pi lo, break bhi ho jayega ☕" : "Chai pi le bhai, break bhi ho jayega ☕", seconds: 10)
+        }
+        if let focusUntil, focusUntil <= now {
+            self.focusUntil = nil
+            state = .dance
+            stateUntil = Date().addingTimeInterval(4)
+            say(petGender == "female" ? "Focus khatam! Break le lo, main bol rahi hu 🎉" : "Focus khatam bhai! Break le le 🎉", seconds: 10)
+        }
+        checkIdle()
+        checkBattery()
+    }
+    private func checkIdle() {
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+            eventType: CGEventType(rawValue: UInt32.max)!)
+        if idle > 180, !wasIdle {
+            wasIdle = true
+            state = .sleep
+            stateUntil = Date().addingTimeInterval(3600)
+        } else if idle < 5, wasIdle {
+            wasIdle = false
+            state = .dance
+            stateUntil = Date().addingTimeInterval(2.5)
+            say(petGender == "female" ? "Welcome back Shubh! Main wait kar rahi thi 👋" : "Welcome back bhai! Main wait kar raha tha 👋", seconds: 5)
+        }
+    }
+    private func checkBattery() {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return }
+        for source in list {
+            guard let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  let capacity = desc[kIOPSCurrentCapacityKey as String] as? Int else { continue }
+            let charging = (desc[kIOPSIsChargingKey as String] as? Bool) ?? false
+            if capacity <= 20, !charging, !batteryLowWarned {
+                batteryLowWarned = true
+                say(petGender == "female" ? "Battery \(capacity)% hai, charger laga lo 🔋" : "Battery \(capacity)% hai bhai, charger laga le 🔋", seconds: 10)
+            }
+            if capacity > 30 { batteryLowWarned = false }
+            if capacity >= 100, charging, !batteryFullWarned {
+                batteryFullWarned = true
+                say("Battery full charge ho gayi 🔋✅", seconds: 8)
+            }
+            if capacity < 95 { batteryFullWarned = false }
+        }
     }
     private func remindWater() {
-        guard waterOn else { return }
+        guard waterOn, !inFocus else { return }
         pendingReminder = "water"
         state = .dance
         stateUntil = Date().addingTimeInterval(3)
@@ -323,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         waterIndex += 1
     }
     private func remindPosture() {
-        guard postureOn else { return }
+        guard postureOn, !inFocus else { return }
         pendingReminder = "posture"
         state = .dance
         stateUntil = Date().addingTimeInterval(3)
@@ -446,8 +696,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func say(_ text: String, seconds: Double = 3.2) {
+        if isHiddenPet { return }
         bubble.show(text, above: panel.frame)
         bubbleUntil = Date().addingTimeInterval(seconds)
+        if voiceOn { speak(text) }
+    }
+    private func speak(_ text: String) {
+        let clean = text.unicodeScalars.filter { $0.value < 0x2000 }.map(String.init).joined()
+        let utterance = AVSpeechUtterance(string: clean)
+        utterance.voice = AVSpeechSynthesisVoice(language: "hi-IN")
+            ?? AVSpeechSynthesisVoice(language: "en-IN")
+        utterance.pitchMultiplier = petGender == "female" ? 1.15 : 0.85
+        utterance.rate = 0.48
+        speech.stopSpeaking(at: .immediate)
+        speech.speak(utterance)
+    }
+    private func timeGreeting() -> String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let female = petGender == "female"
+        switch hour {
+        case 5..<12: return female ? "Good morning Shubh! Main \(petName), aa gayi hu ☀️" : "Good morning Shubh! Main \(petName) aa gaya ☀️"
+        case 12..<17: return "Hello Shubh! Main \(petName) 👋 Kaam shuru karein?"
+        case 17..<22: return "Good evening Shubh! Main \(petName) 🌆"
+        default: return female ? "Bahut raat ho gayi Shubh, so jao na 🌙 Main \(petName) bol rahi hu" : "Bahut raat ho gayi bhai, so ja 🌙 Main \(petName) bol raha hu"
+        }
+    }
+    private func addWaterStreak() -> Int {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        var count = UserDefaults.standard.integer(forKey: "waterCount")
+        if UserDefaults.standard.string(forKey: "waterDay") != today { count = 0 }
+        count += 1
+        UserDefaults.standard.set(count, forKey: "waterCount")
+        UserDefaults.standard.set(today, forKey: "waterDay")
+        return count
     }
 
     private func setSprite(_ name: String) {
