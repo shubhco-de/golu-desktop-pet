@@ -432,7 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleHide() {
         isHiddenPet.toggle()
         if isHiddenPet {
-            bubble.hide()
+            bubble.orderOut(nil)
             panel.orderOut(nil)
             hideMenuItem?.title = "Pet dikhao 👀"
         } else {
