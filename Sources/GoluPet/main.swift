@@ -210,7 +210,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ("star", "Star Girl ⭐", "female"),
         ("panda", "Panda 🐼", "neutral"), ("frog", "Frog 🐸", "neutral"),
         ("penguin", "Penguin 🐧", "neutral"), ("ghost", "Ghost 👻", "neutral"),
-        ("mushroom", "Mushroom 🍄", "neutral"), ("fox", "Fox 🦊", "neutral")
+        ("mushroom", "Mushroom 🍄", "neutral"), ("fox", "Fox 🦊", "neutral"),
+        ("sprout", "Sprout 🌱", "neutral"), ("monster", "Monster 🎧", "male"),
+        ("hoodie", "Hoodie 🧥", "male"), ("cloud", "Cloud ☁️", "female"),
+        ("bot", "Bot 🤖", "neutral"), ("catbot", "Cat Bot 🐱", "female"),
+        ("mintbot", "Mint Bot 💚", "neutral"), ("astro", "Astro 🚀", "male"),
+        ("ginger", "Ginger 🐱", "female"), ("puppy", "Puppy 🐶", "male"),
+        ("bunnypet", "Bunny 🐰", "female"), ("redpanda", "Red Panda 🐼", "neutral"),
+        ("mango", "Mango 🐱", "male"), ("biscuit", "Biscuit 🐶", "male"),
+        ("pebble", "Pebble 🐰", "neutral"), ("snow", "Snow 🐱", "female"),
+        ("chiku", "Chiku 🐶", "male"), ("oreo", "Oreo 🐱", "male"),
+        ("mochi", "Mochi 🐹", "female"), ("coco", "Coco 🐩", "female"),
+        ("bruno", "Bruno 🐶", "male"), ("misty", "Misty 🐱", "female"),
+        ("kiwi", "Kiwi 🐦", "female"), ("maple", "Maple 🦔", "neutral")
     ]
     private var petGender: String {
         petTypes.first(where: { $0.id == selectedPet })?.gender ?? "neutral"
@@ -323,6 +335,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func wireMouse() {
         view.onMouseDown = { [weak self] _ in
+            self?.bubble.orderOut(nil) // reminder tag hides as soon as you touch/move the pet
+            self?.bubbleUntil = Date.distantPast
             guard let self else { return }
             let mouse = NSEvent.mouseLocation
             self.dragOffset = NSPoint(x: mouse.x - self.panel.frame.minX,
